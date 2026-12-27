@@ -21,7 +21,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-VERSION = '1.1.0'  # raising it on main makes every copy update itself
+VERSION = '1.1.1'  # raising it on main makes every copy update itself
 OWNER = 'wojen616'
 HERE = Path(__file__).resolve().parent
 SELF_REPO = 'ngcfarm_updater'
@@ -29,7 +29,7 @@ SCRIPT = 'ngcfarm_update.py'
 # The script goes last: when an earlier file fails, the version stays old and the next start tries again.
 SELF_FILES = ['README.md', 'ngcfarm-update.sh', 'NgcFarm-Update.cmd', SCRIPT]
 # Used when the repository list cannot be read; new NgcFarm_* repositories are found automatically.
-KNOWN = ['NgcFarm', 'NgcFarm_Buff', 'NgcFarm_Destroyer', 'NgcFarm_Finances', 'NgcFarm_Mailer',
+KNOWN = ['NgcFarm', 'NgcFarm_Bags', 'NgcFarm_Buff', 'NgcFarm_Destroyer', 'NgcFarm_Finances', 'NgcFarm_Mailer',
          'NgcFarm_Restocker', 'NgcFarm_Switcher']
 # Old folder names: both versions side by side would clash in the game.
 OLD_NAMES = {'NgcFarm_Destroyer': 'NgcDestroyer', 'NgcFarm_Finances': 'NgcFinances'}
