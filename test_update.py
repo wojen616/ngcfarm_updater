@@ -33,7 +33,10 @@ class UpdaterTest(unittest.TestCase):
         self.addons.mkdir(parents=True)
         (self.flavor / 'Wow.exe').touch()
         self.releases = {}
-        for patch in (mock.patch.object(u, 'fetch', self.fetch), mock.patch.object(u, 'KNOWN', ['NgcFarm', 'NgcFarm_Buff']),
+        self.program = self.tmp / 'program'
+        self.program.mkdir()
+        self.own = None
+        for patch in (mock.patch.object(u, 'HERE', self.program), mock.patch.object(u, 'fetch', self.fetch), mock.patch.object(u, 'KNOWN', ['NgcFarm', 'NgcFarm_Buff']),
                       mock.patch.object(u, 'config_path', lambda: self.tmp / 'cfg/config.json')):
             patch.start()
             self.addCleanup(patch.stop)
@@ -47,6 +50,8 @@ class UpdaterTest(unittest.TestCase):
     def fetch(self, url, limit=0):
         if 'api.github.com' in url:
             return url, json.dumps([{'name': n} for n in [*self.releases, 'Other', 'ngcfarm_updater']]).encode()
+        if '/archive/' in url:
+            return url, self.own or b'broken'
         name = url.split('/')[4]
         if name not in self.releases:
             raise u.urllib.error.HTTPError(url, 404, 'x', {}, None)
@@ -148,6 +153,42 @@ class UpdaterTest(unittest.TestCase):
         with mock.patch.object(u, 'scan', return_value=[wrong]):
             code, out = self.run_main(answers=['n', '/nope', f"'{self.game}'", 't', 't'])
         self.assertEqual((code, self.version('NgcFarm')), (0, '1.0.0'), out)
+
+    def updater(self, version, script=None):
+        script = script or (f"VERSION = '{version}'\nimport sys, pathlib\n"
+                            "if '--version' in sys.argv: print(VERSION); sys.exit()\n"
+                            "pathlib.Path(__file__).with_name('args').write_text(' '.join(sys.argv[1:]))\nsys.exit(7)\n")
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, 'w') as archive:
+            for name in u.SELF_FILES:
+                archive.writestr(f'ngcfarm_updater-main/{name}', script if name == u.SCRIPT else version)
+        self.own = out.getvalue()
+        (self.program / u.SCRIPT).write_text('old')
+
+    def script(self):
+        return (self.program / u.SCRIPT).read_text()
+
+    def test_self_update_restarts_with_same_options(self):
+        self.updater('99.0.0')
+        self.assertEqual(self.run_main('--yes', '--path', 'a b')[0], 7)
+        self.assertEqual((self.program / 'args').read_text(), '--yes --path a b --no-self-update')
+        self.assertEqual((self.program / 'README.md').read_text(), '99.0.0')
+        self.assertEqual(list(self.program.glob('.update-*')), [])
+
+    def test_self_update_refused(self):
+        self.release('NgcFarm', '1.0.0')
+        self.release('NgcFarm_Buff', '1.0.0')
+        go = ('--yes', '--path', str(self.game))
+        self.updater('99.0.0', "VERSION = '99.0.0'\nsyntax error")
+        self.assertEqual(self.run_main(*go)[0], 0)  # addons are updated anyway
+        self.assertEqual((self.script(), self.version('NgcFarm')), ('old', '1.0.0'))
+        for version, extra in ((u.VERSION, ()), ('0.9.0', ()), ('99.0.0', ('--check',)), ('99.0.0', ('--no-self-update',))):
+            self.updater(version)
+            self.assertEqual(self.run_main(*go, *extra)[0], 0)
+            self.assertEqual(self.script(), 'old')
+        (self.program / '.git').mkdir()
+        self.assertIn('git pull', self.run_main(*go)[1])
+        self.assertEqual(self.script(), 'old')
 
     def test_paths(self):
         for path in (self.game, self.flavor, self.addons.parent, self.addons, self.game.parent):

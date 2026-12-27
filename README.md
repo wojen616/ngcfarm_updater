@@ -29,6 +29,12 @@ Potwierdzona ścieżka jest zapamiętywana; przy następnym uruchomieniu wystarc
 - Nie rusza innych addonów, ustawień (`WTF`), wersji nowszych niż na GitHubie ani folderów, które są
   dowiązaniem lub repozytorium git.
 
+## Samoaktualizacja
+
+Przy starcie aktualizator sprawdza gałąź `main` tego repozytorium. Jeśli `VERSION` w `ngcfarm_update.py`
+jest tam wyższa, podmienia swoje pliki i uruchamia się ponownie. Bez sieci działa dalej w obecnej wersji.
+Kopii pobranej przez `git clone` nie zmienia, tylko przypomina o `git pull`.
+
 ## Opcje
 
 | Opcja | Działanie |
@@ -40,6 +46,8 @@ Potwierdzona ścieżka jest zapamiętywana; przy następnym uruchomieniu wystarc
 | `--all` | zainstaluj też brakujące addony |
 | `--force` | pozwól zastąpić wersję nowszą niż na GitHubie |
 | `--rollback ADDON ...` | przywróć ostatnią kopię |
+| `--no-self-update` | nie aktualizuj samego aktualizatora |
+| `--version` | pokaż wersję |
 | `--shortcut` | utwórz skrót (SteamOS) |
 
 Testy: `python3 -m unittest`

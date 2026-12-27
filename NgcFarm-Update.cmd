@@ -21,8 +21,8 @@ pause
 exit /b 1
 
 :run
-%PY% "%~dp0ngcfarm_update.py" --pause %*
-exit /b %ERRORLEVEL%
+rem One line on purpose: the updater may replace this file while it runs.
+%PY% "%~dp0ngcfarm_update.py" --pause %* & exit /b
 
 :find
 rem Each candidate is really started: the "python" stub of Microsoft Store fails here.

@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -20,7 +21,13 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+VERSION = '1.1.0'  # raising it on main makes every copy update itself
 OWNER = 'wojen616'
+HERE = Path(__file__).resolve().parent
+SELF_REPO = 'ngcfarm_updater'
+SCRIPT = 'ngcfarm_update.py'
+# The script goes last: when an earlier file fails, the version stays old and the next start tries again.
+SELF_FILES = ['README.md', 'ngcfarm-update.sh', 'NgcFarm-Update.cmd', SCRIPT]
 # Used when the repository list cannot be read; new NgcFarm_* repositories are found automatically.
 KNOWN = ['NgcFarm', 'NgcFarm_Buff', 'NgcFarm_Destroyer', 'NgcFarm_Finances', 'NgcFarm_Mailer',
          'NgcFarm_Restocker', 'NgcFarm_Switcher']
@@ -607,12 +614,64 @@ def update(addons, config, args):
     return 1 if failed else 0
 
 
+# ---------------------------------------------------------------- the updater itself
+
+def newer_self():
+    """(version, {file: content}) when main on GitHub holds a newer updater, else None."""
+    data = fetch(f'https://github.com/{OWNER}/{SELF_REPO}/archive/refs/heads/main.zip', 5 * 1024 * 1024)[1]
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        files = {name: archive.read(f'{SELF_REPO}-main/{name}') for name in SELF_FILES}
+    match = re.search(rb"^VERSION = '(\d+\.\d+\.\d+)'", files[SCRIPT], re.MULTILINE)
+    if not match:
+        raise UpdateError('nieczytelna wersja aktualizatora')
+    version = match.group(1).decode()
+    return (version, files) if version_key(version) > version_key(VERSION) else None
+
+
+def replace_self(version, files):
+    stage = Path(tempfile.mkdtemp(prefix='.update-', dir=HERE))
+    try:
+        for name, data in files.items():
+            (stage / name).write_bytes(data)
+            if name.endswith('.sh'):
+                (stage / name).chmod(0o755)
+        # The new script must at least start here before it replaces this one.
+        test = subprocess.run([sys.executable, str(stage / SCRIPT), '--version'], capture_output=True,
+                              text=True, timeout=30)
+        if test.returncode or test.stdout.strip() != version:
+            raise UpdateError('nowa wersja się nie uruchamia')
+        for name in SELF_FILES:
+            if not (HERE / name).is_file() or (HERE / name).read_bytes() != files[name]:
+                os.replace(stage / name, HERE / name)
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+
+
+def self_update(check_only):
+    """True when the files were replaced and the updater has to start again."""
+    try:
+        newer = newer_self()
+        if not newer:
+            return False
+        version, files = newer
+        if check_only or (HERE / '.git').exists():
+            how = 'git pull' if (HERE / '.git').exists() else 'uruchom bez --check'
+            print(f'Jest nowsza wersja aktualizatora: {VERSION} -> {version} ({how}).\n')
+            return False
+        replace_self(version, files)
+        print(f'Zaktualizowano aktualizator: {VERSION} -> {version}\n', flush=True)
+        return True
+    except Exception as error:  # never a reason not to update the addons
+        print(f'Aktualizator zostaje w wersji {VERSION}: {readable(error)}\n')
+        return False
+
+
 # ---------------------------------------------------------------- SteamOS shortcut
 
 def make_shortcut():
     if WINDOWS:
         raise UpdateError('Na Windowsie: prawy przycisk na NgcFarm-Update.cmd -> Wyślij do -> Pulpit.')
-    script = Path(__file__).resolve().with_name('ngcfarm-update.sh')
+    script = HERE / 'ngcfarm-update.sh'
 
     def quoted(value):
         value = re.sub(r'(["`$\\])', r'\\\1', str(value))
@@ -692,12 +751,17 @@ def main(argv=None):
     parser.add_argument('--force', action='store_true', help='pozwól cofnąć wersję nowszą niż na GitHubie')
     parser.add_argument('--rollback', nargs='+', metavar='ADDON', help='przywróć ostatnią kopię addonu')
     parser.add_argument('--shortcut', action='store_true', help='SteamOS: utwórz skrót na pulpicie i w menu')
+    parser.add_argument('--no-self-update', action='store_true', help='nie aktualizuj samego aktualizatora')
+    parser.add_argument('--version', action='version', version=VERSION)
     parser.add_argument('--pause', action='store_true', help=argparse.SUPPRESS)
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, 'reconfigure'):
             stream.reconfigure(errors='replace')
+    argv = sys.argv[1:] if argv is None else argv
     args = parser.parse_args(argv)
     try:
+        if not (args.no_self_update or args.shortcut or args.rollback) and self_update(args.check):
+            return subprocess.call([sys.executable, str(HERE / SCRIPT), *argv, '--no-self-update'])
         code = run(args)
     except KeyboardInterrupt:
         print('\nPrzerwano.')
